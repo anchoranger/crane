@@ -193,18 +193,6 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
               onPressed: widget.onLogout,
               icon: const Icon(Icons.logout_rounded),
             ),
-          const CircleAvatar(
-            radius: 17,
-            backgroundColor: Color(0xFFDCEFED),
-            child: Text(
-              'NA',
-              style: TextStyle(
-                color: Color(0xFF0B737A),
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
         ],
       ),
       bottom: const PreferredSize(

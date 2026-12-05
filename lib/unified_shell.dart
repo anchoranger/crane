@@ -1,3 +1,4 @@
+import 'api/dashboard_api.dart';
 import 'api/storage_api.dart';
 import 'api/port_api.dart';
 import 'dashboard_layout_store.dart';
@@ -18,7 +19,6 @@ import 'control/desktop/control_infrastructure_page.dart';
 import 'control/desktop/control_organization_page.dart';
 import 'control/desktop/control_vessels_page.dart';
 import 'operations/desktop/cargo_page.dart';
-import 'operations/desktop/dashboard_page.dart';
 import 'operations/desktop/incident_page.dart';
 import 'operations/desktop/notifications_page.dart';
 import 'operations/desktop/reports_page.dart';
@@ -199,7 +199,15 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   String? _layoutKey;
   bool _layoutLoading = false;
   String? _layoutError;
-  int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
+  List<InfrastructureRecord> _dashboardPorts = [];
+  int? _dashboardPortId;
+  int? _serverDashboardId;
+  dashboardv1.OperationalOverview? _overview;
+  String? _overviewError;
+  bool _overviewLoading = false;
+  int _overviewGeneration = 0;
+  int _layoutGeneration = 0;
+  bool _dashboardSaving = false;
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
   List<HarbourNotificationSummary> _notifications = [];
@@ -272,6 +280,17 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     if (api == null || identical(api, _api)) return;
     _api = api;
     _dashboardLayout = null;
+    _dashboardPorts = [];
+    _layoutGeneration++;
+    _layoutLoading = false;
+    _layoutError = null;
+    _dashboardSaving = false;
+    _overviewLoading = false;
+    _dashboardPortId = null;
+    _serverDashboardId = null;
+    _overview = null;
+    _overviewError = null;
+    _overviewGeneration++;
     final tenant = scope?.tenantIdentifier;
     final userId = api.currentUserId;
     _layoutKey = tenant != null && tenant.isNotEmpty && userId != null
@@ -385,7 +404,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     final api = _api;
     if (api == null || !mounted) return;
     if (_resourceRequest != null) return _resourceRequest!;
-    final request = _fetchResourceCounts(api);
+    final request = Future.wait([
+      _fetchResourceCounts(api),
+      _loadOverview(),
+    ]).then((_) {});
     _resourceRequest = request;
     try {
       await request;
@@ -1263,41 +1285,173 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     initialView: initialView,
   );
 
+  Future<void> _loadOverview() async {
+    final api = _api;
+    final portId = _dashboardPortId;
+    if (api is! DashboardSource || portId == null) return;
+    final generation = ++_overviewGeneration;
+    setState(() => _overviewLoading = true);
+    try {
+      final overview = await (api as DashboardSource).dashboards.getOverview(
+        portId,
+      );
+      if (!mounted ||
+          generation != _overviewGeneration ||
+          !identical(api, _api)) {
+        return;
+      }
+      setState(() {
+        _overview = overview;
+        _overviewError = null;
+      });
+    } catch (error) {
+      if (!mounted ||
+          generation != _overviewGeneration ||
+          !identical(api, _api)) {
+        return;
+      }
+      setState(() {
+        _overviewError = HarbourApiException.from(error).message;
+      });
+    } finally {
+      if (mounted &&
+          generation == _overviewGeneration &&
+          identical(api, _api)) {
+        setState(() => _overviewLoading = false);
+      }
+    }
+  }
+
   Future<void> _loadDashboardLayout() async {
     final key = _layoutKey;
+    final api = _api;
     if (key == null) return;
-    // Called from didChangeDependencies as well as the retry button.
+    final generation = ++_layoutGeneration;
     _layoutLoading = true;
     _layoutError = null;
     try {
-      final layout = await _layoutStore.load(key);
-      if (!mounted || _layoutKey != key) return;
-      setState(() {
+      if (api is DashboardSource && api is PortSource) {
+        if (_dashboardPorts.isEmpty) {
+          final ports = await (api as PortSource).ports.loadPorts();
+          if (!mounted ||
+              generation != _layoutGeneration ||
+              !identical(api, _api)) {
+            return;
+          }
+          _dashboardPorts = ports.where((p) => p.type == 'Port').toList();
+          _dashboardPortId ??= _dashboardPorts.isEmpty
+              ? null
+              : _dashboardPorts.first.id;
+        }
+        final portId = _dashboardPortId;
+        if (portId != null) {
+          final details = await (api as DashboardSource).dashboards.loadLayout(
+            portId,
+          );
+          if (!mounted ||
+              generation != _layoutGeneration ||
+              !identical(api, _api)) {
+            return;
+          }
+          final layouts = details?.layouts.toList()
+            ?..sort((a, b) => a.position.compareTo(b.position));
+          final layout =
+              layouts?.map((item) => item.component).toList() ??
+              (portId == _dashboardPorts.first.id
+                  ? await _layoutStore.load(key)
+                  : null);
+          if (!mounted ||
+              generation != _layoutGeneration ||
+              !identical(api, _api)) {
+            return;
+          }
+          // Saving a shared port default creates a personal copy.
+          _serverDashboardId =
+              details != null &&
+                  !details.isPortDefault &&
+                  details.dashboard.createdBy.id.toInt() == api!.currentUserId
+              ? details.dashboard.id.toInt()
+              : null;
+          _dashboardLayout = layout;
+          unawaited(_loadOverview());
+        }
+      } else {
+        final layout = await _layoutStore.load(key);
+        if (!mounted ||
+            generation != _layoutGeneration ||
+            !identical(api, _api)) {
+          return;
+        }
         _dashboardLayout = layout;
-        _layoutLoading = false;
-      });
-    } catch (_) {
-      if (!mounted || _layoutKey != key) return;
+      }
+      setState(() => _layoutLoading = false);
+    } catch (error) {
+      if (!mounted ||
+          generation != _layoutGeneration ||
+          !identical(api, _api)) {
+        return;
+      }
       setState(() {
         _layoutLoading = false;
         _layoutError =
-            'Could not load your saved dashboard layout. Retry to avoid replacing it.';
+            'Could not load your saved dashboard. ${HarbourApiException.from(error).message}';
       });
     }
   }
 
   Future<void> _saveDashboardLayout(List<String> layout) async {
     final key = _layoutKey;
-    if (_api != null && key == null) {
+    final api = _api;
+    final portId = _dashboardPortId;
+    if (api != null && key == null) {
       throw StateError('Account identity is unavailable. Sign in again.');
     }
-    if (key != null) await _layoutStore.save(key, layout);
-    if (!mounted || key != _layoutKey) return;
-    setState(() => _dashboardLayout = List<String>.of(layout));
+    setState(() => _dashboardSaving = true);
+    try {
+      if (api is DashboardSource) {
+        if (portId == null) {
+          throw StateError('Create a port before saving a dashboard.');
+        }
+        final id = await (api as DashboardSource).dashboards.saveLayout(
+          portId,
+          layout,
+          dashboardId: _serverDashboardId,
+        );
+        if (!mounted ||
+            key != _layoutKey ||
+            !identical(api, _api) ||
+            portId != _dashboardPortId) {
+          return;
+        }
+        _serverDashboardId = id;
+      } else if (key != null) {
+        await _layoutStore.save(key, layout);
+      }
+      if (!mounted || key != _layoutKey || !identical(api, _api)) return;
+      setState(() => _dashboardLayout = List<String>.of(layout));
+    } finally {
+      if (mounted && identical(api, _api)) {
+        setState(() => _dashboardSaving = false);
+      }
+    }
+  }
+
+  void _changeDashboardPort(int? id) {
+    if (id == null || id == _dashboardPortId || _dashboardSaving) return;
+    setState(() {
+      _dashboardPortId = id;
+      _dashboardLayout = null;
+      _serverDashboardId = null;
+      _overview = null;
+      _overviewError = null;
+      _overviewGeneration++;
+      _layoutLoading = true;
+    });
+    unawaited(_loadDashboardLayout());
   }
 
   Widget _page() => switch (_section) {
-    HarbourSection.dashboard =>
+    HarbourSection.dashboard || HarbourSection.dashboardSettings =>
       _layoutLoading
           ? const Center(child: CircularProgressIndicator())
           : _layoutError != null
@@ -1317,8 +1471,54 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
               ),
             )
           : SystemDashboardPage(
-              incidents: _incidents,
-              tasks: _tasks,
+              key: ValueKey('dashboard-$_layoutKey-$_dashboardPortId'),
+              overview: _overview,
+              overviewLoading: _overviewLoading,
+              overviewError: _overviewError,
+              serverOverview: _api is DashboardSource,
+              canCustomize:
+                  _api is! DashboardSource || _dashboardPortId != null,
+              portSelector: _api is DashboardSource
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _dashboardPorts.isEmpty
+                          ? const Text(
+                              'Create a port to view operational statistics and save a layout.',
+                            )
+                          : DropdownButtonFormField<int>(
+                              key: ValueKey(_dashboardPortId),
+                              initialValue: _dashboardPortId,
+                              decoration: const InputDecoration(
+                                labelText: 'Port',
+                              ),
+                              items: _dashboardPorts
+                                  .map(
+                                    (port) => DropdownMenuItem(
+                                      value: port.id,
+                                      child: Text(port.name),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: _dashboardSaving
+                                  ? null
+                                  : _changeDashboardPort,
+                            ),
+                    )
+                  : null,
+              incidents: _incidents
+                  .where(
+                    (item) =>
+                        _dashboardPortId == null ||
+                        item.portId == _dashboardPortId,
+                  )
+                  .toList(),
+              tasks: _tasks
+                  .where(
+                    (item) =>
+                        _dashboardPortId == null ||
+                        item.portId == _dashboardPortId,
+                  )
+                  .toList(),
               cargos: _cargos,
               movements: _movements,
               companyCount: _resourceCounts?.companyCount.toInt(),
@@ -1340,30 +1540,6 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
               layout: _dashboardLayout,
               onSaveLayout: _saveDashboardLayout,
             ),
-    HarbourSection.dashboardSettings => DashboardPage(
-      incidents: _incidents,
-      tasks: _tasks,
-      cargos: _cargos,
-      movements: _movements,
-      dashboards: MockData.dashboards,
-      components: MockData.dashboardComponents,
-      layouts: MockData.dashboardLayouts,
-      portDefaultPreference: MockData.portDefaultDashboardPreference,
-      userPreference: UserDashboardPreference(
-        userId: MockData.userDashboardPreference.userId,
-        dashboardId: _selectedDashboardId,
-      ),
-      onDashboardChanged: (value) =>
-          setState(() => _selectedDashboardId = value),
-      onNavigate: (value) => _select(switch (value.name) {
-        'incidents' => HarbourSection.incidents,
-        'tasks' => HarbourSection.tasks,
-        'cargo' => HarbourSection.cargo,
-        'reports' => HarbourSection.reports,
-        'notifications' => HarbourSection.notifications,
-        _ => HarbourSection.dashboard,
-      }),
-    ),
     HarbourSection.reports => ReportsPage(gateway: _api?.reports),
     HarbourSection.notifications => NotificationsPage(
       administration: _api is AdministrationSource
@@ -2393,29 +2569,6 @@ class _PageHeader extends StatelessWidget {
             ],
           ),
         ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3F7F9),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: const Color(0xFFDCE6EA)),
-          ),
-          child: const Row(
-            children: [
-              Icon(
-                Icons.location_on_outlined,
-                size: 17,
-                color: Color(0xFF0B6E75),
-              ),
-              SizedBox(width: 6),
-              Text(
-                'Port Klang · PKG',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
         IconButton.filledTonal(
           tooltip: 'Open notifications',
           onPressed: onOpenNotifications,

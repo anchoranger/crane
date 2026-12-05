@@ -1,3 +1,4 @@
+import 'gen/harbour/dashboard/v1/service.pb.dart' as dashboard;
 import 'operations/desktop/common.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -13,6 +14,12 @@ class SystemDashboardPage extends StatelessWidget {
     required this.tasks,
     required this.cargos,
     required this.movements,
+    this.overview,
+    this.serverOverview = false,
+    this.overviewLoading = false,
+    this.overviewError,
+    this.portSelector,
+    this.canCustomize = true,
     this.companyCount,
     this.userCount,
     this.infrastructureCount,
@@ -35,6 +42,12 @@ class SystemDashboardPage extends StatelessWidget {
   final List<PortTask> tasks;
   final List<Cargo> cargos;
   final List<CargoMovement> movements;
+  final dashboard.OperationalOverview? overview;
+  final bool serverOverview;
+  final bool overviewLoading;
+  final String? overviewError;
+  final Widget? portSelector;
+  final bool canCustomize;
   final int? companyCount;
   final int? userCount;
   final int? infrastructureCount;
@@ -70,6 +83,7 @@ class SystemDashboardPage extends StatelessWidget {
 
     return DashboardCanvas(
       layout: layout,
+      canCustomize: canCustomize,
       onSave: onSaveLayout ?? (_) {},
       headerBuilder: (controls) => Container(
         padding: const EdgeInsets.all(22),
@@ -97,11 +111,6 @@ class SystemDashboardPage extends StatelessWidget {
                 Text(
                   'Current tenant overview of operations, vessels, infrastructure, users and companies.',
                   style: TextStyle(color: Color(0xFFD8ECEE), fontSize: 11),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'Entry requests are not available yet.',
-                  style: TextStyle(color: Color(0xFF9ED3D5), fontSize: 9),
                 ),
               ],
             ),
@@ -136,6 +145,23 @@ class SystemDashboardPage extends StatelessWidget {
       ),
       status: Column(
         children: [
+          ?portSelector,
+          if (serverOverview)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                overviewError != null
+                    ? 'Could not refresh operational statistics: $overviewError'
+                    : 'Incidents and tasks: selected port. Cargo, vessels and other totals: current tenant.'
+                          '\nLayout changes are saved to your account on the server.',
+                style: TextStyle(
+                  color: overviewError == null
+                      ? null
+                      : Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+          if (overviewLoading) const LinearProgressIndicator(),
           if (resourceLoading) const LinearProgressIndicator(),
           Row(
             children: [
@@ -169,7 +195,9 @@ class SystemDashboardPage extends StatelessWidget {
           build: (width) => MetricCard(
             width: width,
             label: 'Open incidents',
-            value: '${openIncidents.length}',
+            value:
+                overview?.openIncidentCount.toString() ??
+                (serverOverview ? '—' : '${openIncidents.length}'),
             helper: 'Latest log is not resolved',
             icon: Icons.health_and_safety_outlined,
             color: const Color(0xFFE04E4E),
@@ -182,23 +210,13 @@ class SystemDashboardPage extends StatelessWidget {
           build: (width) => MetricCard(
             width: width,
             label: 'Active tasks',
-            value: '${activeTasks.length}',
+            value:
+                overview?.activeTaskCount.toString() ??
+                (serverOverview ? '—' : '${activeTasks.length}'),
             helper: 'Pending or ongoing work',
             icon: Icons.task_alt_rounded,
             color: const Color(0xFF397BC5),
             onTap: onOpenTasks,
-          ),
-        ),
-        DashboardTile(
-          id: 'entries',
-          title: 'Pending entries',
-          build: (width) => MetricCard(
-            width: width,
-            label: 'Pending entries',
-            value: '—',
-            helper: 'Not available yet',
-            icon: Icons.login_rounded,
-            color: const Color(0xFFDD8A23),
           ),
         ),
         DashboardTile(
@@ -220,8 +238,12 @@ class SystemDashboardPage extends StatelessWidget {
           build: (width) => MetricCard(
             width: width,
             label: 'Cargo records',
-            value: '${cargos.length}',
-            helper: 'Catalogue and shipping data',
+            value:
+                overview?.cargoRecordCount.toString() ??
+                (serverOverview ? '—' : '${cargos.length}'),
+            helper: overview == null
+                ? 'Catalogue and shipping data'
+                : '${overview!.shippingMovementCount} loading / unloading records',
             icon: Icons.inventory_2_outlined,
             color: const Color(0xFF7B6A9D),
             onTap: onOpenCargo,
@@ -292,22 +314,43 @@ class SystemDashboardPage extends StatelessWidget {
               child: const Text('View incidents'),
             ),
             child: Column(
-              children: incidents
-                  .take(4)
-                  .map(
-                    (incident) => _DashboardRow(
-                      icon: Icons.warning_amber_rounded,
-                      iconColor: incident.currentStatus.color,
-                      title: 'INC-${incident.id} · ${incident.description}',
-                      subtitle:
-                          '${incident.location} · ${incident.createdByName}',
-                      trailing: StatusChip(
-                        label: incident.currentStatus.label,
-                        color: incident.currentStatus.color,
-                      ),
-                    ),
-                  )
-                  .toList(),
+              children: serverOverview
+                  ? (overview?.recentIncidents ?? [])
+                        .map(
+                          (item) => _DashboardRow(
+                            icon: Icons.warning_amber_rounded,
+                            iconColor: const Color(0xFFE04E4E),
+                            title:
+                                'INC-${item.info.id} · ${item.info.description}',
+                            subtitle:
+                                '${item.info.port.name} · ${item.info.createdBy.username}',
+                            trailing: StatusChip(
+                              label: item.latestStatus.name
+                                  .replaceFirst('INCIDENT_STATUS_', '')
+                                  .replaceAll('_', ' ')
+                                  .toLowerCase(),
+                              color: const Color(0xFFE04E4E),
+                            ),
+                          ),
+                        )
+                        .toList()
+                  : incidents
+                        .take(4)
+                        .map(
+                          (incident) => _DashboardRow(
+                            icon: Icons.warning_amber_rounded,
+                            iconColor: incident.currentStatus.color,
+                            title:
+                                'INC-${incident.id} · ${incident.description}',
+                            subtitle:
+                                '${incident.location} · ${incident.createdByName}',
+                            trailing: StatusChip(
+                              label: incident.currentStatus.label,
+                              color: incident.currentStatus.color,
+                            ),
+                          ),
+                        )
+                        .toList(),
             ),
           ),
         ),
@@ -356,6 +399,8 @@ class SystemDashboardPage extends StatelessWidget {
           title: 'Daily activity feed',
           wide: true,
           build: (_) => _DailyActivityFeed(
+            overview: overview,
+            serverOverview: serverOverview,
             incidents: incidents,
             tasks: tasks,
             movements: movements,
@@ -432,12 +477,16 @@ class _IncidentStatusSummary extends StatelessWidget {
 
 class _DailyActivityFeed extends StatelessWidget {
   const _DailyActivityFeed({
+    this.overview,
+    this.serverOverview = false,
     required this.incidents,
     required this.tasks,
     required this.movements,
     required this.onOpenReports,
   });
 
+  final dashboard.OperationalOverview? overview;
+  final bool serverOverview;
   final List<Incident> incidents;
   final List<PortTask> tasks;
   final List<CargoMovement> movements;
@@ -445,11 +494,40 @@ class _DailyActivityFeed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activities = _buildDashboardActivities(
-      incidents,
-      tasks,
-      movements,
-    ).take(6).toList();
+    final activities = serverOverview
+        ? (overview?.recentActivities ?? [])
+              .where(
+                (item) =>
+                    item.whichRecord() !=
+                    dashboard.OperationalActivity_Record.notSet,
+              )
+              .map(
+                (item) => _DashboardActivity(
+                  time: item.occurredAt.toDateTime().toLocal(),
+                  title: item.hasIncident()
+                      ? item.incident.info.description
+                      : item.hasTask()
+                      ? item.task.info.name
+                      : '${item.cargoMovement.shippingMovement.movementType.name.replaceFirst('SHIPPING_MOVEMENT_TYPE_', '').toLowerCase()} · ${item.cargoMovement.shippingMovement.vessel.name}',
+                  reference: item.hasIncident()
+                      ? 'INC-${item.incident.info.id}'
+                      : item.hasTask()
+                      ? 'TSK-${item.task.info.id}'
+                      : 'SHP-${item.cargoMovement.shippingMovement.shippingLabelId}',
+                  icon: item.hasIncident()
+                      ? Icons.health_and_safety_outlined
+                      : item.hasTask()
+                      ? Icons.task_alt_outlined
+                      : Icons.local_shipping_outlined,
+                  color: const Color(0xFF0B8D83),
+                ),
+              )
+              .toList()
+        : _buildDashboardActivities(
+            incidents,
+            tasks,
+            movements,
+          ).take(6).toList();
     return SectionCard(
       title: 'Daily activity feed',
       subtitle: 'Recent cargo, task and incident activities',

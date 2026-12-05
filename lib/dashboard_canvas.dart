@@ -19,11 +19,13 @@ class DashboardCanvas extends StatefulWidget {
   const DashboardCanvas({
     super.key,
     required this.tiles,
+    this.canCustomize = true,
     required this.layout,
     required this.onSave,
     required this.headerBuilder,
     required this.status,
   });
+  final bool canCustomize;
   final List<DashboardTile> tiles;
   final List<String>? layout;
   final FutureOr<void> Function(List<String>) onSave;
@@ -146,10 +148,12 @@ class _DashboardCanvasState extends State<DashboardCanvas> {
       children: [
         if (!_editing)
           OutlinedButton.icon(
-            onPressed: () => setState(() {
-              _draft = [...ids];
-              _saveError = null;
-            }),
+            onPressed: !widget.canCustomize
+                ? null
+                : () => setState(() {
+                    _draft = [...ids];
+                    _saveError = null;
+                  }),
             icon: const Icon(Icons.dashboard_customize_outlined),
             label: const Text('Customize'),
           ),

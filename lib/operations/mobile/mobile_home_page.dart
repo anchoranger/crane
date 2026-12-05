@@ -60,7 +60,7 @@ class MobileHomePage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Hello, Nur Aisyah',
+                  'Hello',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 19,

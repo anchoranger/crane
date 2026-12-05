@@ -1,3 +1,4 @@
+import 'dashboard_api.dart';
 import '../auth/session_store.dart';
 import 'storage_api.dart';
 import 'port_api.dart';
@@ -400,6 +401,7 @@ final class HarbourApi
         HarbourGateway,
         AdministrationSource,
         PortSource,
+        DashboardSource,
         StorageSource,
         PersistentSessionGateway {
   HarbourApi(
@@ -418,6 +420,7 @@ final class HarbourApi
       interceptors: [_authorizationInterceptor(), _jwtRefreshInterceptor()],
     );
     ports = ConnectPortGateway(_transport);
+    dashboards = ConnectDashboardGateway(_transport);
     administration = ConnectAdministrationGateway(_transport);
     reports = ConnectReportGateway(ReportServiceClient(_transport));
     _authClient = AuthServiceClient(_transport);
@@ -600,6 +603,8 @@ final class HarbourApi
   late final ReportGateway reports;
   @override
   late final PortGateway ports;
+  @override
+  late final DashboardGateway dashboards;
   @override
   late final StorageGateway storage;
 
