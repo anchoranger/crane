@@ -145,38 +145,12 @@ class SystemDashboardPage extends StatelessWidget {
       ),
       status: Column(
         children: [
-          ?portSelector,
-          if (serverOverview)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                overviewError != null
-                    ? 'Could not refresh operational statistics: $overviewError'
-                    : 'Incidents and tasks: selected port. Cargo, vessels and other totals: current tenant.'
-                          '\nLayout changes are saved to your account on the server.',
-                style: TextStyle(
-                  color: overviewError == null
-                      ? null
-                      : Theme.of(context).colorScheme.error,
-                ),
-              ),
-            ),
-          if (overviewLoading) const LinearProgressIndicator(),
-          if (resourceLoading) const LinearProgressIndicator(),
           Row(
+            mainAxisAlignment: .end,
+            crossAxisAlignment: .center,
             children: [
-              Expanded(
-                child: Text(
-                  resourceError == null
-                      ? 'Company, user and infrastructure totals are for your tenant. Deleted records are excluded.'
-                      : 'Could not load company, user and infrastructure totals: $resourceError',
-                  style: TextStyle(
-                    color: resourceError == null
-                        ? null
-                        : Theme.of(context).colorScheme.error,
-                  ),
-                ),
-              ),
+              if (portSelector != null)
+                Expanded(child: portSelector!),
               TextButton.icon(
                 onPressed: resourceLoading ? null : onRefreshResources,
                 icon: const Icon(Icons.refresh),
@@ -186,6 +160,8 @@ class SystemDashboardPage extends StatelessWidget {
               ),
             ],
           ),
+          if (overviewLoading) const LinearProgressIndicator(),
+          if (resourceLoading) const LinearProgressIndicator(),
         ],
       ),
       tiles: [

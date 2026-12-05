@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -89,11 +90,70 @@ class MobileOperationsShell extends StatefulWidget {
 class _MobileOperationsShellState extends State<MobileOperationsShell> {
   MobileSection _section = MobileSection.home;
 
-  void _goTo(MobileSection value) => setState(() => _section = value);
+  String? _staffName;
+  String? _username;
+  bool _profileLoading = false;
+  bool _profileLoadFailed = false;
+  int _profileRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadProfile());
+  }
+
+  @override
+  void didUpdateWidget(covariant MobileOperationsShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.accountGateway, widget.accountGateway) ||
+        oldWidget.staffId != widget.staffId) {
+      _staffName = null;
+      _username = null;
+      unawaited(_loadProfile());
+    }
+  }
+
+  Future<void> _loadProfile() async {
+    final gateway = widget.accountGateway;
+    final request = ++_profileRequest;
+    setState(() {
+      _profileLoading = gateway != null;
+      _profileLoadFailed = false;
+    });
+    if (gateway == null) return;
+    try {
+      final profile = (await gateway.loadAccount()).profile;
+      if (!mounted || request != _profileRequest) return;
+      final name = profile.displayName?.trim();
+      setState(() {
+        _staffName = name?.isNotEmpty == true ? name : profile.username.trim();
+        _username = profile.username.trim();
+      });
+    } catch (_) {
+      if (!mounted || request != _profileRequest) return;
+      setState(() => _profileLoadFailed = true);
+    } finally {
+      if (mounted && request == _profileRequest) {
+        setState(() => _profileLoading = false);
+      }
+    }
+  }
+
+  void _goTo(MobileSection value) {
+    final leavingAccount = _section == MobileSection.account;
+    setState(() => _section = value);
+    if (leavingAccount && value != MobileSection.account) {
+      unawaited(_loadProfile());
+    }
+  }
 
   Widget _page() => switch (_section) {
     MobileSection.home => MobileHomePage(
       staffId: widget.staffId,
+      staffName: _staffName,
+      profileLoading: _profileLoading,
+      profileLoadFailed: _profileLoadFailed,
+      onRetryProfile: _loadProfile,
       incidents: widget.incidents,
       tasks: widget.tasks,
       movements: widget.movements,
@@ -172,9 +232,13 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const Text(
-                  'Port Staff · Port Klang',
-                  style: TextStyle(color: Color(0xFF7B8995), fontSize: 9),
+                Text(
+                  _username?.isNotEmpty == true
+                      ? _username!
+                      : 'Field operations',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFF7B8995), fontSize: 9),
                 ),
               ],
             ),

@@ -277,7 +277,7 @@ class _DashboardCanvasState extends State<DashboardCanvas> {
           ),
         if (metrics.isNotEmpty) ...[
           _sectionTitle(
-            'At a glance',
+            'Summary',
             'Key totals across your operations',
             metrics.length,
           ),

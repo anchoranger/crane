@@ -8,6 +8,10 @@ class MobileHomePage extends StatelessWidget {
   const MobileHomePage({
     super.key,
     required this.staffId,
+    this.staffName,
+    this.profileLoading = false,
+    this.profileLoadFailed = false,
+    this.onRetryProfile,
     required this.incidents,
     required this.tasks,
     required this.movements,
@@ -15,6 +19,10 @@ class MobileHomePage extends StatelessWidget {
   });
 
   final int staffId;
+  final String? staffName;
+  final bool profileLoading;
+  final bool profileLoadFailed;
+  final VoidCallback? onRetryProfile;
   final List<Incident> incidents;
   final List<PortTask> tasks;
   final List<CargoMovement> movements;
@@ -56,26 +64,44 @@ class MobileHomePage extends StatelessWidget {
               ),
               borderRadius: BorderRadius.circular(17),
             ),
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Hello',
-                  style: TextStyle(
+                  staffName?.trim().isNotEmpty == true
+                      ? 'Hello, ${staffName!.trim()}'
+                      : 'Hello',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 19,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                SizedBox(height: 5),
-                Text(
-                  'Your field operations snapshot for Port Klang',
+                const SizedBox(height: 5),
+                const Text(
+                  'Your tasks, incident reports and recent cargo operations.',
                   style: TextStyle(color: Color(0xFFD4EEEE), fontSize: 11),
                 ),
-                SizedBox(height: 14),
-                MobileMockNotice(
-                  message: 'Mobile prototype · changes stay in memory only.',
-                ),
+                if (profileLoading) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Loading your profile…',
+                    style: TextStyle(color: Color(0xFFD4EEEE), fontSize: 11),
+                  ),
+                ],
+                if (profileLoadFailed) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Could not load your profile. You can still use your operations.',
+                    style: TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                  TextButton.icon(
+                    onPressed: profileLoading ? null : onRetryProfile,
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Retry profile'),
+                  ),
+                ],
               ],
             ),
           ),
